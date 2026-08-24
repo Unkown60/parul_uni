@@ -867,21 +867,42 @@ h1, h2, h3, h4 {
   letter-spacing: 0.04em;
   margin-top: 1px;
 }
+.portal-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .portal-exit-btn {
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.2);
-  color: rgba(255,255,255,0.75);
-  font-size: 0.78rem;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.18);
+  color: rgba(255,255,255,0.8);
+  font-size: 0.76rem;
   font-weight: 500;
-  padding: 7px 16px;
+  padding: 6px 14px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   transition: background var(--transition), color var(--transition);
 }
 .portal-exit-btn:hover {
-  background: rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.15);
   color: var(--white);
+}
+.portal-delete-btn {
+  background: var(--maroon);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--white);
+  font-size: 0.76rem;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  letter-spacing: 0.02em;
+  transition: background var(--transition), transform var(--transition);
+}
+.portal-delete-btn:hover {
+  background: var(--maroon-lt);
+  transform: translateY(-0.5px);
 }
 .portal-body {
   flex: 1;

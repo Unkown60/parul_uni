@@ -12,7 +12,7 @@ interface PortalInboxProps {
   onExit: () => void;
 }
 
-const INACTIVITY_MS = 60_000; // 60 seconds
+const INACTIVITY_MS = 300_000; // 5 minutes
 
 function formatTime(ts: number): string {
   const diff = Math.floor((Date.now() - ts) / 1000);
@@ -23,9 +23,10 @@ function formatTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-async function wipeAndExit() {
+// Silent logout on phone screen lock or tab close (saves messages, clears session)
+async function logoutSession() {
   try {
-    await fetch('/api/messages', { method: 'DELETE', keepalive: true });
+    await fetch('/api/auth', { method: 'DELETE', keepalive: true });
   } catch {
     // best-effort
   }
@@ -52,12 +53,24 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     return () => clearInterval(id);
   }, []);
 
-  // ---- Auto-wipe and exit ----
+  // ---- Logout and Lock UI (preserves chat history) ----
   const handleExit = useCallback(async () => {
     clearInactivityTimer();
-    await wipeAndExit();
+    await logoutSession();
     onExit();
   }, [onExit]);
+
+  // ---- Explicitly Delete Chat History ----
+  async function handleDeleteChat() {
+    if (!confirm('Are you sure you want to delete all chat history?')) return;
+    clearInactivityTimer();
+    try {
+      await fetch('/api/messages', { method: 'DELETE' });
+    } catch {
+      // best-effort
+    }
+    onExit();
+  }
 
   function resetInactivityTimer() {
     if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
@@ -87,7 +100,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Visibility change — exit when tab hidden
+  // Visibility change — lock UI immediately when phone screen locks or tab minimizes
   useEffect(() => {
     const handleVisibility = () => {
       if (document.hidden) {
@@ -98,12 +111,10 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [handleExit]);
 
-  // pagehide — best-effort wipe on tab/browser close
+  // pagehide — best-effort logout on browser/tab close
   useEffect(() => {
     const handlePageHide = () => {
-      navigator.sendBeacon('/api/messages', JSON.stringify({ _wipe: true }));
-      // Also try fetch with keepalive
-      fetch('/api/messages', { method: 'DELETE', keepalive: true }).catch(() => {});
+      fetch('/api/auth', { method: 'DELETE', keepalive: true }).catch(() => {});
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
@@ -117,7 +128,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
       try {
         const res = await fetch('/api/messages');
         if (res.status === 401) {
-          // Session expired
+          // Session expired/logged out
           onExit();
           return;
         }
@@ -181,9 +192,14 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
             <div className="portal-header-sub">Internal Notice Board</div>
           </div>
         </div>
-        <button className="portal-exit-btn" onClick={handleExit}>
-          Exit Portal
-        </button>
+        <div className="portal-header-right">
+          <button className="portal-delete-btn" onClick={handleDeleteChat}>
+            Delete Chat
+          </button>
+          <button className="portal-exit-btn" onClick={handleExit}>
+            Exit
+          </button>
+        </div>
       </div>
 
       {/* Thread */}

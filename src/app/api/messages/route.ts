@@ -34,12 +34,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   }
 
-  // Handle beacon wipe (pagehide fallback): POST with { _wipe: true }
-  if (body._wipe) {
-    await getRedis().del(NOTICES_KEY);
-    return NextResponse.json({ ok: true });
-  }
-
   const { sender, text } = body as { sender: string; text: string };
   if (!sender || !text) {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 });
@@ -55,6 +49,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ data: notices });
 }
 
+// Explicit wipe of the entire chat history
 export async function DELETE(request: NextRequest) {
   const valid = await validateSession(request);
   if (!valid) {
