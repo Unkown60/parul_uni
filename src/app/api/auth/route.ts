@@ -15,7 +15,8 @@ export async function POST(request: NextRequest) {
   }
 
   const token = randomBytes(32).toString('hex');
-  await getRedis().set(`${SESSION_PREFIX}${token}`, '1', { ex: SESSION_TTL });
+  // ioredis syntax for setting with expiry (EX)
+  await getRedis().set(`${SESSION_PREFIX}${token}`, '1', 'EX', SESSION_TTL);
 
   const response = NextResponse.json({ ok: true });
   response.cookies.set('pu_session', token, {

@@ -1,13 +1,10 @@
-import { Redis } from '@upstash/redis';
+import Redis from 'ioredis';
 
 let _redis: Redis | null = null;
 
 export function getRedis(): Redis {
   if (!_redis) {
-    _redis = new Redis({
-      url: process.env.KV_REST_API_URL!,
-      token: process.env.KV_REST_API_TOKEN!,
-    });
+    _redis = new Redis(process.env.KV_REDIS_URL || '');
   }
   return _redis;
 }

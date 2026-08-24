@@ -16,8 +16,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const raw = await getRedis().get<Notice[]>(NOTICES_KEY);
-  return NextResponse.json({ data: raw ?? [] });
+  const raw = await getRedis().get(NOTICES_KEY);
+  const notices: Notice[] = raw ? JSON.parse(raw) : [];
+  return NextResponse.json({ data: notices });
 }
 
 export async function POST(request: NextRequest) {
@@ -45,11 +46,11 @@ export async function POST(request: NextRequest) {
   }
 
   const redis = getRedis();
-  const raw = await redis.get<Notice[]>(NOTICES_KEY);
-  const notices: Notice[] = raw ?? [];
+  const raw = await redis.get(NOTICES_KEY);
+  const notices: Notice[] = raw ? JSON.parse(raw) : [];
   const newNotice: Notice = { sender, text: text as string, ts: Date.now() };
   notices.push(newNotice);
-  await redis.set(NOTICES_KEY, notices);
+  await redis.set(NOTICES_KEY, JSON.stringify(notices));
 
   return NextResponse.json({ data: notices });
 }
