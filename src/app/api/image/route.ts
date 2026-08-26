@@ -39,14 +39,13 @@ export async function GET(request: NextRequest) {
       return new NextResponse('Not found', { status: 404 });
     }
 
-    // Stream the S3 response body directly to the browser
-    const bytes = await body.transformToByteArray();
+    // Stream the S3 body as a ReadableStream — compatible with all TS versions
+    const stream = body.transformToWebStream();
 
-    return new NextResponse(bytes, {
+    return new NextResponse(stream as ReadableStream, {
       status: 200,
       headers: {
         'Content-Type': response.ContentType || 'image/png',
-        'Content-Length': String(response.ContentLength || bytes.length),
         'Cache-Control': 'private, max-age=3600',
       },
     });
