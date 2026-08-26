@@ -21,8 +21,56 @@ export interface Notice {
   ts: number;
 }
 
-// ... GET and POST remain the same, but POST accepts 'image' and 'imageKey' ...
+/* ── GET /api/messages ─────────────────────────────────────────────────────── */
+export async function GET(request: NextRequest) {
+  const valid = await validateSession(request);
+  if (!valid) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
+  const redis = getRedis();
+  const raw = await redis.get(NOTICES_KEY);
+  const notices: Notice[] = raw ? JSON.parse(raw) : [];
+
+  return NextResponse.json({ data: notices });
+}
+
+/* ── POST /api/messages ────────────────────────────────────────────────────── */
+export async function POST(request: NextRequest) {
+  const valid = await validateSession(request);
+  if (!valid) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const body = await request.json();
+  const { sender, text, image, imageKey } = body;
+
+  if (!sender || (!text && !image)) {
+    return NextResponse.json({ error: 'sender and text or image are required' }, { status: 400 });
+  }
+
+  const redis = getRedis();
+  const raw = await redis.get(NOTICES_KEY);
+  const notices: Notice[] = raw ? JSON.parse(raw) : [];
+
+  const newNotice: Notice = {
+    sender,
+    ...(text ? { text } : {}),
+    ...(image ? { image } : {}),
+    ...(imageKey ? { imageKey } : {}),
+    ts: Date.now(),
+  };
+
+  notices.push(newNotice);
+
+  // Keep only the last 100 messages
+  const trimmed = notices.slice(-100);
+  await redis.set(NOTICES_KEY, JSON.stringify(trimmed));
+
+  return NextResponse.json({ data: trimmed });
+}
+
+/* ── DELETE /api/messages ──────────────────────────────────────────────────── */
 export async function DELETE(request: NextRequest) {
   const valid = await validateSession(request);
   if (!valid) {
@@ -33,12 +81,12 @@ export async function DELETE(request: NextRequest) {
   const raw = await redis.get(NOTICES_KEY);
   const notices: Notice[] = raw ? JSON.parse(raw) : [];
 
-  // Collect all S3 keys to delete
+  // Collect all S3 image keys to delete
   const keysToDelete = notices
     .filter((n) => n.imageKey)
-    .map((n) => ({ Key: n.imageKey }));
+    .map((n) => ({ Key: n.imageKey as string }));
 
-  // 1. Delete all images from S3 first
+  // 1. Delete all images from S3
   if (keysToDelete.length > 0) {
     try {
       await s3Client.send(
@@ -52,7 +100,7 @@ export async function DELETE(request: NextRequest) {
     }
   }
 
-  // 2. Wipe the Redis database
+  // 2. Wipe Redis
   await redis.del(NOTICES_KEY);
 
   const response = NextResponse.json({ ok: true });

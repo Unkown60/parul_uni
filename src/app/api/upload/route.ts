@@ -5,44 +5,45 @@ import { validateSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
-// Initialize the S3 client using environment variables
 const s3Client = new S3Client({
   region: process.env.AWS_REGION!,
   credentials: {
     accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   },
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+  responseChecksumValidation: 'WHEN_REQUIRED',
 });
 
 export async function POST(request: NextRequest) {
-  // 1. Authorize the user (only logged-in chat users can upload)
+  // 1. Auth check
   const valid = await validateSession(request);
   if (!valid) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // 2. Parse request details
+  // 2. Parse body
   const { filename, filetype } = await request.json();
   if (!filename || !filetype) {
-    return NextResponse.json({ error: 'Filename and filetype are required' }, { status: 400 });
+    return NextResponse.json({ error: 'filename and filetype required' }, { status: 400 });
   }
 
-  // 3. Generate a unique key for the file in S3 to prevent naming conflicts
-  const fileKey = `uploads/${Date.now()}-${filename}`;
-
-  // 4. Create the command to write the object
-  const command = new PutObjectCommand({
-    Bucket: process.env.AWS_S3_BUCKET_NAME!,
-    Key: fileKey,
-    ContentType: filetype,
-  });
+  // 3. Build a unique S3 key
+  const safe = filename.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+  const fileKey = `uploads/${Date.now()}-${safe}`;
 
   try {
-    // 5. Generate the temporary upload URL (expires in 60 seconds)
-    const uploadUrl = await getSignedUrl(s3Client, command, { expiresIn: 60 });
-    
-    // The public URL where the image can be read after uploading
-    const fileUrl = `https://${process.env.AWS_S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${fileKey}`;
+    // 4. Presigned PUT URL — browser uploads the file directly to S3
+    const putCommand = new PutObjectCommand({
+      Bucket: process.env.AWS_S3_BUCKET_NAME!,
+      Key: fileKey,
+      ContentType: filetype,
+    });
+    const uploadUrl = await getSignedUrl(s3Client, putCommand, { expiresIn: 120 });
+
+    // 5. The "view" URL points to our own image proxy, NOT directly to S3.
+    //    This avoids all CORS / presigned-GET / bucket-policy issues.
+    const fileUrl = `/api/image?key=${encodeURIComponent(fileKey)}`;
 
     return NextResponse.json({ uploadUrl, fileUrl, fileKey });
   } catch (error) {

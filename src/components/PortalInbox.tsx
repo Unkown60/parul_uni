@@ -10,18 +10,18 @@ import {
 
 interface Message {
   sender: string;
-  text?: string;           // optional – a message can be image‑only
-  image?: string;          // public S3 URL returned by the upload endpoint
+  text?: string;    // optional – a message can be image-only
+  image?: string;   // public S3 URL returned by the upload endpoint
   ts: number;
 }
 
 interface PortalInboxProps {
   displayName: string;
-  onExit: () => void;      // called when the user logs out (exit button or auto‑lock)
+  onExit: () => void;
 }
 
 /* ----------  CONFIGURATION ---------- */
-const INACTIVITY_MS = 300_000; // 5 minutes → auto‑lock
+const INACTIVITY_MS = 300_000; // 5 minutes → auto-lock
 /* ------------------------------------ */
 
 function formatTime(ts: number): string {
@@ -33,19 +33,17 @@ function formatTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/* ----------  LOGOUT HELPERS ---------- */
+/* ----------  LOGOUT HELPER ---------- */
 async function logoutSession() {
-  // best‑effort request; keep it “keepalive” so it works on pagehide
   try {
     await fetch('/api/auth', { method: 'DELETE', keepalive: true });
   } catch {
-    // ignore – the request is just a cleanup call
+    // ignore – best-effort cleanup
   }
 }
 
 /* ----------  COMPONENT ---------- */
 export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
-  /* ----------  STATE ---------- */
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -53,7 +51,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inactivityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [, forceRender] = useState(0); // ticks every 30 s to refresh relative times
+  const [, forceRender] = useState(0); // ticks every 30 s to refresh timestamps
 
   /* ----------  SCROLL TO BOTTOM ---------- */
   useEffect(() => {
@@ -62,32 +60,40 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     }
   }, [messages]);
 
-  /* ----------  RELATIVE‑TIME REFRESH ---------- */
+  /* ----------  RELATIVE-TIME REFRESH ---------- */
   useEffect(() => {
     const id = setInterval(() => forceRender((n) => n + 1), 30_000);
     return () => clearInterval(id);
   }, []);
 
+  /* ----------  LOGOUT – hoisted so hooks below can reference it ---------- */
+  const handleExit = useCallback(async () => {
+    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    inactivityTimer.current = null;
+    await logoutSession();
+    onExit();
+  }, [onExit]);
+
   /* ----------  INACTIVITY TIMER ---------- */
   const resetInactivityTimer = useCallback(() => {
     if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
     inactivityTimer.current = setTimeout(() => {
-      handleExit(); // auto‑lock after 5 min of no activity
+      handleExit();
     }, INACTIVITY_MS);
-  }, []);
+  }, [handleExit]);
 
   const clearInactivityTimer = () => {
     if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
     inactivityTimer.current = null;
   };
 
-  // start timer on mount
+  // Start timer on mount, clear on unmount
   useEffect(() => {
     resetInactivityTimer();
     return () => clearInactivityTimer();
   }, [resetInactivityTimer]);
 
-  // any user interaction resets the timer
+  // Any user interaction resets the timer
   useEffect(() => {
     const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
     const handler = () => resetInactivityTimer();
@@ -95,17 +101,16 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     return () => events.forEach((ev) => window.removeEventListener(ev, handler));
   }, [resetInactivityTimer]);
 
-  /* ----------  PAGE VISIBILITY (TAB‑HIDE / PHONE‑LOCK) ---------- */
+  /* ----------  PAGE VISIBILITY (tab-hide / phone-lock) ---------- */
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.hidden) handleExit();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
-    return () =>
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [handleExit]);
 
-  /* ----------  PAGEHIDE (BEST‑EFFORT LOGOUT) ---------- */
+  /* ----------  PAGEHIDE (best-effort logout on close/navigate) ---------- */
   useEffect(() => {
     const onPageHide = () => {
       fetch('/api/auth', { method: 'DELETE', keepalive: true }).catch(() => {});
@@ -114,7 +119,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     return () => window.removeEventListener('pagehide', onPageHide);
   }, []);
 
-  /* ----------  POLL MESSAGES (EVERY 2 s) ---------- */
+  /* ----------  POLL MESSAGES (every 2 s) ---------- */
   useEffect(() => {
     let active = true;
 
@@ -122,7 +127,6 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
       try {
         const res = await fetch('/api/messages');
         if (res.status === 401) {
-          // session expired → go back to the homepage
           onExit();
           return;
         }
@@ -135,7 +139,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
       }
     }
 
-    poll();                         // initial load
+    poll(); // initial load
     const id = setInterval(poll, 2000);
     return () => {
       active = false;
@@ -143,21 +147,14 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     };
   }, [onExit]);
 
-  /* ----------  LOGOUT (EXIT BUTTON) ---------- */
-  const handleExit = useCallback(async () => {
-    clearInactivityTimer();
-    await logoutSession();
-    onExit();
-  }, [onExit]);
-
-  /* ----------  DELETE CHAT (WIPES REDIS + S3) ---------- */
+  /* ----------  DELETE CHAT ---------- */
   async function handleDeleteChat() {
     if (!confirm('Delete the entire chat history? This cannot be undone.')) return;
     clearInactivityTimer();
     try {
       await fetch('/api/messages', { method: 'DELETE' });
     } catch {
-      // best‑effort
+      // best-effort
     }
     onExit();
   }
@@ -192,53 +189,59 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
     }
   };
 
-  /* ----------  IMAGE UPLOAD HANDLER ---------- */
+  /* ----------  IMAGE UPLOAD ---------- */
   async function handleImageUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
-      // 1️⃣ ask the backend for a presigned PUT URL
+      // STEP 1 – get presigned URLs from backend
+      console.log('[upload] step 1: getting presigned URL for', file.name, file.type);
       const presignRes = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filename: file.name, filetype: file.type }),
       });
-
-      if (!presignRes.ok) throw new Error('Could not create upload URL');
-
+      if (!presignRes.ok) {
+        const txt = await presignRes.text();
+        throw new Error(`step1 failed ${presignRes.status}: ${txt}`);
+      }
       const { uploadUrl, fileUrl, fileKey } = await presignRes.json();
+      console.log('[upload] step 1 OK – fileKey:', fileKey);
+      console.log('[upload] fileUrl:', fileUrl);
 
-      // 2️⃣ upload the file directly to S3 (browser → S3)
-      const uploadToS3 = await fetch(uploadUrl, {
+      // STEP 2 – PUT file directly to S3
+      console.log('[upload] step 2: PUT to S3');
+      const s3Res = await fetch(uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type },
         body: file,
       });
+      if (!s3Res.ok) {
+        const txt = await s3Res.text();
+        throw new Error(`step2 S3 PUT failed ${s3Res.status}: ${txt}`);
+      }
+      console.log('[upload] step 2 OK – uploaded to S3');
 
-      if (!uploadToS3.ok) throw new Error('S3 upload failed');
-
-      // 3️⃣ send a chat‑message that references the image
+      // STEP 3 – save message in Redis
+      console.log('[upload] step 3: saving message');
       const msgRes = await fetch('/api/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sender: displayName,
-          image: fileUrl,          // public URL that the browser can load
-          imageKey: fileKey,       // stored only so the DELETE route can clean it up
-        }),
+        body: JSON.stringify({ sender: displayName, image: fileUrl, imageKey: fileKey }),
       });
-
-      if (msgRes.ok) {
-        const { data } = await msgRes.json();
-        setMessages(data ?? []);
+      if (!msgRes.ok) {
+        const txt = await msgRes.text();
+        throw new Error(`step3 message save failed ${msgRes.status}: ${txt}`);
       }
+      const { data } = await msgRes.json();
+      console.log('[upload] step 3 OK – message saved, total messages:', data?.length);
+      setMessages(data ?? []);
     } catch (err) {
-      console.error(err);
-      alert('Upload failed – see console for details');
+      console.error('[upload] FAILED:', err);
+      alert(`Upload failed:\n${err}`);
     } finally {
       setUploading(false);
-      // reset the file input so the same file can be selected again later
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   }
@@ -246,7 +249,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
   /* ----------  RENDER ---------- */
   return (
     <div className="portal-wrap">
-      {/* ----- HEADER ---------------------------------------------------- */}
+      {/* HEADER */}
       <div className="portal-header">
         <div className="portal-header-left">
           <div className="portal-mini-seal">
@@ -259,7 +262,6 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
           </div>
         </div>
 
-        {/* ----- EXIT / DELETE BUTTONS ----------------------------------- */}
         <div className="portal-header-right">
           <button className="portal-delete-btn" onClick={handleDeleteChat}>
             Delete Chat
@@ -270,7 +272,7 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
         </div>
       </div>
 
-      {/* ----- MESSAGE THREAD -------------------------------------------- */}
+      {/* BODY */}
       <div className="portal-body">
         <div className="portal-thread" ref={threadRef}>
           {messages.length === 0 ? (
@@ -286,25 +288,28 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
                   key={i}
                   className={`bubble-row ${isMine ? 'mine' : 'theirs'}`}
                 >
-                  {/* If it’s NOT the local user, show the sender name */}
+                  {/* Sender name – only shown for others */}
                   {!isMine && (
                     <span className="bubble-sender">{msg.sender}</span>
                   )}
 
-                  {/* ---------- IMAGE (if present) ---------- */}
+                  {/* Image bubble – image rendered inside the coloured bubble */}
                   {msg.image && (
-                    <div className="bubble-image-wrapper">
-                      {/* The image is displayed *inside* the bubble */}
+                    <div className={`bubble bubble-image-bubble ${isMine ? 'mine' : 'theirs'}`}>
                       <img
                         src={msg.image}
                         alt="Uploaded attachment"
                         className="bubble-image"
                       />
+                      {/* Optional caption if text was also provided */}
+                      {msg.text && (
+                        <p className="bubble-image-caption">{msg.text}</p>
+                      )}
                     </div>
                   )}
 
-                  {/* ---------- TEXT (if present) ---------- */}
-                  {msg.text && (
+                  {/* Text-only bubble */}
+                  {!msg.image && msg.text && (
                     <div className={`bubble ${isMine ? 'mine' : 'theirs'}`}>
                       {msg.text}
                     </div>
@@ -317,9 +322,8 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
           )}
         </div>
 
-        {/* ----- INPUT BAR ----------------------------------------------- */}
+        {/* INPUT BAR */}
         <div className="portal-input-bar">
-          {/* Text area */}
           <textarea
             className="portal-text-input"
             placeholder="Type a notice…"
@@ -329,27 +333,34 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
             rows={1}
           />
 
-          {/* Attachment button (paper‑clip icon) */}
+          {/* Paperclip / upload button */}
           <label
             htmlFor="file-uploader"
-            className={`portal-attach-btn ${uploading ? 'disabled' : ''}`}
-            title="Attach image"
+            className={`portal-attach-btn ${uploading ? 'uploading' : ''}`}
+            title={uploading ? 'Uploading…' : 'Attach image'}
           >
-            {/* Simple paper‑clip SVG */}
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-            >
-              <path d="M21 15V6a2 2 0 0 0-2-2h-9l-5 5v4" />
-              <line x1="21" y1="21" x2="3" y2="3" />
-            </svg>
+            {uploading ? (
+              /* Spinning loader */
+              <svg
+                width="18" height="18" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2.5"
+                className="spin"
+              >
+                <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
+                <path d="M12 2a10 10 0 0 1 10 10" />
+              </svg>
+            ) : (
+              /* Real paperclip icon */
+              <svg
+                width="18" height="18" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2.5"
+              >
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            )}
           </label>
 
-          {/* Hidden file input – triggers when you click the label above */}
+          {/* Hidden file input */}
           <input
             id="file-uploader"
             type="file"
@@ -367,12 +378,8 @@ export default function PortalInbox({ displayName, onExit }: PortalInboxProps) {
             aria-label="Send"
           >
             <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
+              width="18" height="18" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" strokeWidth="2.5"
             >
               <line x1="22" y1="2" x2="11" y2="13" />
               <polygon points="22 2 15 22 11 13 2 9 22 2" />

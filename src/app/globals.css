@@ -1022,6 +1022,62 @@ h1, h2, h3, h4 {
 .portal-send-btn:hover { background: var(--maroon); transform: scale(1.05); }
 .portal-send-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 
+/* ---------- ATTACH BUTTON ---------- */
+.portal-attach-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  background: rgba(18,35,63,0.07);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  color: var(--text-md);
+  flex-shrink: 0;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+.portal-attach-btn:hover {
+  background: rgba(18,35,63,0.13);
+  border-color: var(--navy);
+  color: var(--navy);
+}
+.portal-attach-btn.uploading {
+  opacity: 0.6;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+/* ---------- SPINNER ANIMATION ---------- */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.spin {
+  animation: spin 0.8s linear infinite;
+  transform-origin: center;
+}
+
+/* ---------- IMAGE BUBBLE ---------- */
+.bubble-image-bubble {
+  padding: 6px !important;  /* tighter padding so the image fills the bubble */
+}
+.bubble-image {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.bubble-image-caption {
+  margin-top: 6px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
 /* ---------- RESPONSIVE ---------- */
 @media (max-width: 900px) {
   .stats-inner { grid-template-columns: repeat(2, 1fr); }
